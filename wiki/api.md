@@ -918,6 +918,7 @@ For endpoints that support question picking, `pick` controls how many questions 
 
 - `/api/course/1?pick=10`
 - `/api/course/1?pick=10&student=123`
+- `/api/unit/1?pick=5&student=123`
 - `/api/unit/1+3?pick=5`
 - `/api/task/117+118?pick=5`
 
@@ -925,17 +926,136 @@ Rules:
 
 - `pick` is capped by `API_PICK_MAX` (**25** by default).
 - If **no `student`** is provided, questions are selected with uniform random sampling without replacement.
-- If `student` is provided on **`GET /api/course/:id`**, selection is **mastery-weighted** using the same algorithm as the Progress Test:
-  - Logic lives in `lib/progress-quiz.js` (`pickProgressQuestions`).
+- If `student` is provided on **`GET /api/course/:id`** or a single-unit **`GET /api/unit/:id`**, selection is **mastery-weighted** using the same algorithm as the Progress Test:
+  - Logic lives in `lib/progress-quiz.js` (`pickProgressQuestions` / `pickProgressQuestionsForUnit`).
   - Tasks are weighted by `(1 - mastery)`, with gating and unit/frontier rules as in the Progress Test.
   - Resulting question ids are expanded into full stored-question objects.
-- Unit and task `pick` is always random (not mastery-weighted), even if you pass `student`.
-- If `class` is provided on the course-level pick endpoint, the implementation returns `400` (not yet implemented).
+- Multi-unit (`1+3`) and task `pick` are random (not mastery-weighted).
 
 ### Where weighting is implemented
 
-- **Implemented**: `/api/course/:id?pick=X&student=Y`
+- **Implemented**:
+  - `/api/course/:id?pick=X&student=Y` (optional `&class=C`)
+  - `/api/unit/:id?pick=X&student=Y` (single unit id)
+  - `/api/mastery/question` (`GET` read-only and `POST` graded)
 - **Random only**:
   - `/api/course/:id?pick=X` (no `student`)
-  - `/api/unit/:id?pick=X`
+  - `/api/unit/:id?pick=X` (no `student`, or multiple `+` units)
   - `/api/task/:id?pick=X`
+
+---
+
+## Third-Party Mastery Questions & Grading
+
+External backend applications can fetch mastery-targeted questions for an enrolled student and submit their answers back to QuizBank to be graded and update `task_mastery`.
+
+### Authentication
+
+- Authenticate with a logged-in QuizBank session or a Formbar API key (`API: YOUR_KEY`, `X-API-Key: YOUR_KEY`, or `Authorization: Bearer YOUR_KEY`).
+- When requesting or grading on behalf of another student (`student=FORMBAR_ID`), the authenticated key must belong to a **Teacher (4)** or **Manager (5)** account in Formbar (for example, the app owner's API key).
+- Only classes and courses where the target user is enrolled as a `student` are eligible.
+
+### Scope resolution
+
+All mastery endpoints accept optional `class`, `course`, and `unit` filters:
+
+1. **Specific unit** (`unit`, optional `course`, optional `class`): picks from the unit's tasks using Progress Test task gating and `(1 - mastery)` weighting.
+2. **Specific course** (`course`, optional `class`): picks from the course using Progress Test frontier-unit and task-gating rules. If the student is in multiple classes assigned to that course and `class` is omitted, QuizBank checks Formbar for the student's active class (`GET /api/user/{id}/class`) and falls back to their first enrolled class for that course.
+3. **Specific class** (`class` only): picks the assigned course in that class with the **lowest overall mastery**, then selects a question from it.
+4. **All classes** (none of `class`, `course`, `unit` specified): checks the student's active Formbar class first (picking its lowest-mastery assigned course), or if not in an active class, picks the **lowest-mastery course** across all of the student's enrolled classes.
+
+### Read-only mastery question
+
+- **GET** `/api/mastery/question`
+- Query params: `student` (optional if requesting own), `class`, `course`, `unit`, `pick` (default `1`, max `API_PICK_MAX`), `hideAnswers` (`1` or `true` to omit `correctAnswer`/`correctIndex`).
+
+### Issue a graded mastery question
+
+- **POST** `/api/mastery/question`
+- Body (JSON): `{ "student": 123, "class": 5, "course": 1, "unit": 2, "count": 1, "sourceApp": "my-app" }` (all scope fields optional; `count` defaults to `1`).
+- Creates a one-time external attempt in QuizBank and returns `201` with `attemptId`, resolved `scope`, and `questions` **without** `correctAnswer` or `correctIndex`:
+
+```json
+{
+  "attemptId": 42,
+  "student": { "userId": 7, "formbarId": 123, "username": "student1" },
+  "scope": {
+    "level": "all",
+    "classId": 3,
+    "formbarClassId": 5,
+    "className": "Period 1 Programming",
+    "courseId": 1,
+    "courseName": "Programming",
+    "unitId": null,
+    "unitName": null
+  },
+  "questions": [
+    {
+      "id": 67,
+      "ai": true,
+      "prompt": "Which example best shows a <div> used as a layout container?",
+      "answers": ["Option A", "Option B", "Option C", "Option D"],
+      "time": 30,
+      "hierarchy": {
+        "course": { "id": 1, "name": "Programming" },
+        "unit": { "id": 1, "name": "Flowcharts & Algorithms" },
+        "task": { "id": 3, "name": "Building Linear Flowcharts" }
+      }
+    }
+  ]
+}
+```
+
+### Submit answer for grading
+
+- **POST** `/api/mastery/answer` (alias: **POST** `/api/mastery/attempts/:attemptId/submit`)
+- Body (single question):
+
+```json
+{
+  "attemptId": 42,
+  "student": 123,
+  "chosenIndex": 0
+}
+```
+
+- Body (multiple questions, or matching by answer string with `chosenAnswer`):
+
+```json
+{
+  "attemptId": 42,
+  "student": 123,
+  "answers": [
+    { "questionId": 67, "chosenIndex": 0 }
+  ]
+}
+```
+
+- Grades the attempt once (`409` if already graded), updates `task_mastery` using the class's configured `mastery_intensity` window (`relaxed` / `standard` / `intense`), and returns:
+
+```json
+{
+  "attemptId": 42,
+  "student": { "userId": 7, "formbarId": 123, "username": "student1" },
+  "total": 1,
+  "correctCount": 1,
+  "score": 100,
+  "correct": true,
+  "correctIndex": 0,
+  "correctAnswer": "Option A",
+  "taskMastery": { "before": 0.4, "after": 0.5 },
+  "courseMastery": 0.25,
+  "results": [
+    {
+      "questionId": 67,
+      "taskId": 3,
+      "unitId": 1,
+      "chosenIndex": 0,
+      "correct": true,
+      "correctIndex": 0,
+      "correctAnswer": "Option A",
+      "taskMastery": { "before": 0.4, "after": 0.5 }
+    }
+  ]
+}
+```
