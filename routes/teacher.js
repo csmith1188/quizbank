@@ -1350,6 +1350,7 @@ router.post('/courses/:id/delete', requireCourseOwner, async (req, res) => {
         }
 
         // 4) Delete tasks, units, vocab, and quizzes for this course.
+        await run('UPDATE classes SET focused_course_id = NULL WHERE focused_course_id = ?', [courseId]);
         await run('DELETE FROM tasks WHERE course_id = ?', [courseId]);
         await run('DELETE FROM vocab_terms WHERE course_id = ?', [courseId]);
         await run('DELETE FROM units WHERE course_id = ?', [courseId]);
@@ -2596,7 +2597,7 @@ router.get('/classes', requireLogin, async (req, res) => {
     try {
         await syncClassesForUser(userId, formbarId);
         const rows = await all(
-            `SELECT c.id, c.name, c.sort_order, c.formbar_class_id, cm.role
+            `SELECT c.id, c.name, c.sort_order, c.formbar_class_id, c.focused_course_id, cm.role
              FROM classes c
              JOIN class_members cm ON cm.class_id = c.id
              WHERE cm.user_id = ?
@@ -2683,13 +2684,21 @@ router.get('/classes', requireLogin, async (req, res) => {
             }
         }
 
-        const enriched = rows.map(r => ({
-            ...r,
-            courses: coursesByClass[r.id] || [],
-            quizzes: quizzesByClass[r.id] || [],
-            studentCount: studentCounts[r.id] || 0,
-            studentAssignedQuizzes: studentAssignedByClass[r.id] || []
-        }));
+        const enriched = rows.map(r => {
+            const classCourses = coursesByClass[r.id] || [];
+            const focusedCourse = r.focused_course_id != null
+                ? classCourses.find(co => Number(co.id) === Number(r.focused_course_id)) || null
+                : null;
+            return {
+                ...r,
+                courses: classCourses,
+                focusedCourse,
+                focused_course_id: focusedCourse ? focusedCourse.id : null,
+                quizzes: quizzesByClass[r.id] || [],
+                studentCount: studentCounts[r.id] || 0,
+                studentAssignedQuizzes: studentAssignedByClass[r.id] || []
+            };
+        });
 
         const classesTeach = enriched.filter(r => r.role === 'teacher');
         const classesStudent = enriched.filter(r => r.role !== 'teacher');
@@ -2960,8 +2969,32 @@ router.post('/classes/:classId/courses', requireLogin, requireClassTeacher, asyn
             console.error('Error cleaning up task_mastery when unassigning course', { classId, courseId, err: err.message });
         }
         await run('DELETE FROM class_courses WHERE class_id = ? AND course_id = ?', [classId, courseId]);
+        await run('UPDATE classes SET focused_course_id = NULL WHERE id = ? AND focused_course_id = ?', [classId, courseId]);
     }
     res.redirect('/classes/' + classId);
+});
+
+router.post('/classes/:classId/focused-course', requireLogin, requireClassTeacher, async (req, res) => {
+    const classId = parseInt(req.params.classId, 10);
+    const rawCourseId = req.body && req.body.focused_course_id;
+    const isClear = rawCourseId == null || String(rawCourseId).trim() === '';
+
+    if (isClear) {
+        await run('UPDATE classes SET focused_course_id = NULL WHERE id = ?', [classId]);
+    } else {
+        const courseId = parseInt(rawCourseId, 10);
+        if (Number.isFinite(courseId) && courseId > 0) {
+            const assigned = await get(
+                'SELECT course_id FROM class_courses WHERE class_id = ? AND course_id = ?',
+                [classId, courseId]
+            );
+            if (assigned) {
+                await run('UPDATE classes SET focused_course_id = ? WHERE id = ?', [courseId, classId]);
+            }
+        }
+    }
+
+    res.redirect('/classes#class-' + classId);
 });
 
 router.post('/classes/:classId/quizzes', requireLogin, requireClassTeacher, async (req, res) => {

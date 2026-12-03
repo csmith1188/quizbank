@@ -5,6 +5,14 @@ const { createRateLimiter } = require('../lib/rate-limit');
 const config = require('../lib/config');
 const { getQuestionTime, normalizeQuestionTime } = require('../lib/question-time-limit');
 const { apiAuthentication, getAuthenticatedUserId } = require('../lib/formbar-auth');
+const {
+    ensureStudentUser,
+    resolveMasteryScope,
+    pickScopedMasteryQuestions,
+    formatQuestionPayload,
+    createExternalMasteryAttempt,
+    gradeExternalMasteryAttempt
+} = require('../lib/mastery-service');
 
 const router = express.Router();
 router.use(apiAuthentication);
@@ -76,6 +84,116 @@ function parseJoinedIds(param) {
 async function getCourseById(courseId) {
     return await get('SELECT id, name, owner_id, is_public, sort_order FROM courses WHERE id = ?', [courseId]);
 }
+
+async function resolveTargetStudentForMasteryRequest(req, studentParam) {
+    const requesterUserId = getAuthenticatedUserId(req);
+    if (!requesterUserId) {
+        const err = new Error('Unauthorized');
+        err.status = 401;
+        throw err;
+    }
+
+    const studentUser = await ensureStudentUser(studentParam, requesterUserId);
+    if (Number(studentUser.id) !== Number(requesterUserId) && !isStaff(req)) {
+        const err = new Error('Only teachers and managers may access mastery questions for another student');
+        err.status = 403;
+        throw err;
+    }
+
+    return { requesterUserId, studentUser };
+}
+
+// Read-only scoped mastery question picker:
+// GET /api/mastery/question?[student=ID][&class=ID][&course=ID][&unit=ID][&pick=1][&hideAnswers=1]
+router.get('/mastery/question', async (req, res) => {
+    try {
+        const { studentUser } = await resolveTargetStudentForMasteryRequest(req, req.query.student);
+        const rawCount = req.query.pick != null ? req.query.pick : req.query.count;
+        const parsedCount = rawCount != null ? parseInt(rawCount, 10) : 1;
+        const count = Number.isFinite(parsedCount) && parsedCount > 0
+            ? Math.min(MAX_PICK, parsedCount)
+            : 1;
+        const hideAnswers = req.query.hideAnswers === '1' || req.query.hideAnswers === 'true';
+
+        const scope = await resolveMasteryScope(studentUser, {
+            classParam: req.query.class,
+            courseParam: req.query.course,
+            unitParam: req.query.unit
+        });
+        const questionRows = await pickScopedMasteryQuestions(studentUser, scope, count);
+
+        return res.json({
+            student: {
+                userId: studentUser.id,
+                formbarId: studentUser.formbar_id,
+                username: studentUser.username
+            },
+            scope,
+            questions: questionRows.map(r => formatQuestionPayload(r, { includeAnswers: !hideAnswers }))
+        });
+    } catch (err) {
+        const status = err.status || 500;
+        if (status >= 500) console.error('Error fetching mastery question via API:', err);
+        return res.status(status).json({ error: err.message || 'Internal server error' });
+    }
+});
+
+// Create a graded external mastery attempt (omits correctAnswer / correctIndex):
+// POST /api/mastery/question
+router.post('/mastery/question', async (req, res) => {
+    try {
+        const body = req.body || {};
+        const studentParam = body.student != null ? body.student : req.query.student;
+        const classParam = body.class != null ? body.class : (body.classId != null ? body.classId : req.query.class);
+        const courseParam = body.course != null ? body.course : (body.courseId != null ? body.courseId : req.query.course);
+        const unitParam = body.unit != null ? body.unit : (body.unitId != null ? body.unitId : req.query.unit);
+        const rawCount = body.count != null ? body.count : (body.pick != null ? body.pick : req.query.pick);
+        const parsedCount = rawCount != null ? parseInt(rawCount, 10) : 1;
+        const count = Number.isFinite(parsedCount) && parsedCount > 0
+            ? Math.min(MAX_PICK, parsedCount)
+            : 1;
+        const sourceApp = body.sourceApp != null ? String(body.sourceApp).trim() : null;
+
+        const { requesterUserId, studentUser } = await resolveTargetStudentForMasteryRequest(req, studentParam);
+        const scope = await resolveMasteryScope(studentUser, {
+            classParam,
+            courseParam,
+            unitParam
+        });
+        const questionRows = await pickScopedMasteryQuestions(studentUser, scope, count);
+        const challenge = await createExternalMasteryAttempt(studentUser, scope, questionRows, {
+            sourceApp,
+            issuedByUserId: requesterUserId
+        });
+
+        return res.status(201).json(challenge);
+    } catch (err) {
+        const status = err.status || 500;
+        if (status >= 500) console.error('Error creating mastery question attempt via API:', err);
+        return res.status(status).json({ error: err.message || 'Internal server error' });
+    }
+});
+
+// Grade a submitted external mastery attempt and adjust task_mastery:
+// POST /api/mastery/answer  (and POST /api/mastery/attempts/:attemptId/submit)
+async function handleGradeMasteryAnswer(req, res) {
+    try {
+        const body = req.body || {};
+        const attemptId = req.params.attemptId != null ? req.params.attemptId : body.attemptId;
+        const studentParam = body.student != null ? body.student : req.query.student;
+
+        const { studentUser } = await resolveTargetStudentForMasteryRequest(req, studentParam);
+        const result = await gradeExternalMasteryAttempt(studentUser, attemptId, body);
+        return res.json(result);
+    } catch (err) {
+        const status = err.status || 500;
+        if (status >= 500) console.error('Error grading mastery answer via API:', err);
+        return res.status(status).json({ error: err.message || 'Internal server error' });
+    }
+}
+
+router.post('/mastery/answer', handleGradeMasteryAnswer);
+router.post('/mastery/attempts/:attemptId/submit', handleGradeMasteryAnswer);
 
 router.get('/course/:courseId/mastery', async (req, res) => {
     const courseId = parseInt(req.params.courseId, 10);
@@ -194,10 +312,20 @@ router.get('/course/:courseId', async (req, res) => {
         const studentId = await resolveUserIdFromParam(req.query.student);
         const classId = await resolveClassIdFromParam(req.query.class);
 
-        if (classId != null) {
+        if (classId != null && studentId == null) {
             return res
                 .status(400)
-                .json({ error: 'Class-weighted picking is not implemented yet for this endpoint' });
+                .json({ error: 'Class-weighted picking requires a student parameter' });
+        }
+
+        if (classId != null && studentId != null) {
+            const assigned = await get(
+                'SELECT course_id FROM class_courses WHERE class_id = ? AND course_id = ?',
+                [classId, courseId]
+            );
+            if (!assigned) {
+                return res.status(403).json({ error: 'Course is not assigned to this class' });
+            }
         }
 
         try {
@@ -430,6 +558,35 @@ router.get('/unit/:unitId', async (req, res) => {
     if (pickParam && pickParam > 0) {
         const count = Math.min(MAX_PICK, Math.max(0, pickParam));
         try {
+            const studentId = await resolveUserIdFromParam(req.query.student);
+            if (studentId != null && unitIds.length === 1) {
+                const unitRow = await get('SELECT id, course_id, name FROM units WHERE id = ?', [unitIds[0]]);
+                if (!unitRow) return res.status(404).json({ error: 'Unit not found' });
+                const { pickProgressQuestionsForUnit } = require('../lib/progress-quiz');
+                const ids = await pickProgressQuestionsForUnit(studentId, unitRow.course_id, unitRow.id, count);
+                if (!ids.length) return res.json([]);
+                const placeholders = ids.map(() => '?').join(',');
+                const rows = await all(
+                    `SELECT q.id, q.prompt, q.correct_answer, q.correct_index, q.answers, q.ai, q.time,
+                            q.task_id, t.name as task_name,
+                            c.id as course_id, c.name as course_name
+                     FROM questions q
+                     JOIN tasks t ON q.task_id = t.id
+                     JOIN courses c ON t.course_id = c.id
+                     WHERE q.id IN (${placeholders})
+                       AND COALESCE(q.quality, '') != 'bad'`,
+                    ids
+                );
+                const questions = rows.map(r =>
+                    rowToQuestion(r, {
+                        course: { id: r.course_id, name: r.course_name },
+                        unit: { id: unitRow.id, name: unitRow.name },
+                        task: { id: r.task_id, name: r.task_name }
+                    })
+                );
+                return res.json(questions);
+            }
+
             const allQuestions = await getQuestionsForUnitIds(unitIds);
             if (!allQuestions.length) return res.json([]);
             const questions = getRandomItems(allQuestions, count);
@@ -790,6 +947,7 @@ router.delete('/courses/:id', requireCourseOwner, async (req, res) => {
         }
 
         // 4) Delete tasks, vocab, units, and quizzes for this course.
+        await run('UPDATE classes SET focused_course_id = NULL WHERE focused_course_id = ?', [courseId]);
         await run('DELETE FROM tasks WHERE course_id = ?', [courseId]);
         await run('DELETE FROM vocab_terms WHERE course_id = ?', [courseId]);
         await run('DELETE FROM units WHERE course_id = ?', [courseId]);
