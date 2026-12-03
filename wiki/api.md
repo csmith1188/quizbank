@@ -961,8 +961,8 @@ All mastery endpoints accept optional `class`, `course`, and `unit` filters:
 
 1. **Specific unit** (`unit`, optional `course`, optional `class`): picks from the unit's tasks using Progress Test task gating and `(1 - mastery)` weighting.
 2. **Specific course** (`course`, optional `class`): picks from the course using Progress Test frontier-unit and task-gating rules. If the student is in multiple classes assigned to that course and `class` is omitted, QuizBank checks Formbar for the student's active class (`GET /api/user/{id}/class`) and falls back to their first enrolled class for that course.
-3. **Specific class** (`class` only): picks the assigned course in that class with the **lowest overall mastery**, then selects a question from it.
-4. **All classes** (none of `class`, `course`, `unit` specified): checks the student's active Formbar class first (picking its lowest-mastery assigned course), or if not in an active class, picks the **lowest-mastery course** across all of the student's enrolled classes.
+3. **Specific class** (`class` only): if the class has a teacher-set **focused course** with eligible questions, draws from that course; otherwise picks the assigned course in that class with the **lowest overall mastery**, then selects a question from it.
+4. **All classes** (none of `class`, `course`, `unit` specified): checks the student's active Formbar class first (using its focused course if set, otherwise its lowest-mastery assigned course), or if not in an active class, picks the **lowest-mastery course** across all of the student's enrolled classes (respecting each class's focused course when set).
 
 ### Read-only mastery question
 

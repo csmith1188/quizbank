@@ -29,6 +29,9 @@
                     <% if ((c.courses || []).length) { %>
                         &middot; <%= c.courses.length %> course<%= c.courses.length === 1 ? '' : 's' %>
                     <% } %>
+                    <% if (c.focusedCourse) { %>
+                        &middot; Focused: <%= c.focusedCourse.name %>
+                    <% } %>
                     <% if ((c.quizzes || []).length) { %>
                         &middot; <%= c.quizzes.length %> quiz<%= c.quizzes.length === 1 ? '' : 'zes' %>
                     <% } %>
@@ -49,9 +52,26 @@
                                     href="<%= c.role === 'teacher' ? ('/courses#course-' + course.id) : ('/courses/' + course.id + '/mastery') %>"
                                     onclick="event.stopPropagation()"
                                 ><%= course.name %></a>
+                                <% if (c.focusedCourse && Number(c.focusedCourse.id) === Number(course.id)) { %>
+                                    <span class="text-muted">(Focused)</span>
+                                <% } %>
                             </li>
                         <% }); %>
                     </ul>
+                    <% if (c.role === 'teacher') { %>
+                        <form method="post" action="/classes/<%= c.id %>/focused-course" class="inline-form" onclick="event.stopPropagation()">
+                            <label>
+                                <strong>Focused course:</strong>&nbsp;
+                                <select name="focused_course_id" onchange="this.form.submit()">
+                                    <option value="">None (lowest mastery)</option>
+                                    <% c.courses.forEach(function(course) { %>
+                                        <option value="<%= course.id %>" <%= c.focusedCourse && Number(c.focusedCourse.id) === Number(course.id) ? 'selected' : '' %>><%= course.name %></option>
+                                    <% }); %>
+                                </select>
+                            </label>
+                            <noscript><button type="submit" class="btn btn-small">Save</button></noscript>
+                        </form>
+                    <% } %>
                 <% } else { %>
                     <p><em>No courses assigned yet.</em></p>
                 <% } %>

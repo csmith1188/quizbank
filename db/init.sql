@@ -98,7 +98,9 @@ CREATE TABLE IF NOT EXISTS classes (
     section VARCHAR(255),
     term VARCHAR(255),
     sort_order INTEGER NOT NULL DEFAULT 0,
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    focused_course_id INTEGER,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (focused_course_id) REFERENCES courses(id) ON DELETE SET NULL
 );
 
 CREATE TABLE IF NOT EXISTS class_members (

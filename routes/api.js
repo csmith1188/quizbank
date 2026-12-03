@@ -947,6 +947,7 @@ router.delete('/courses/:id', requireCourseOwner, async (req, res) => {
         }
 
         // 4) Delete tasks, vocab, units, and quizzes for this course.
+        await run('UPDATE classes SET focused_course_id = NULL WHERE focused_course_id = ?', [courseId]);
         await run('DELETE FROM tasks WHERE course_id = ?', [courseId]);
         await run('DELETE FROM vocab_terms WHERE course_id = ?', [courseId]);
         await run('DELETE FROM units WHERE course_id = ?', [courseId]);
