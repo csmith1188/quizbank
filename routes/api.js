@@ -229,7 +229,7 @@ router.get('/course/:courseId/mastery', async (req, res) => {
             `SELECT cm.user_id
              FROM class_members cm
              JOIN class_courses cc ON cc.class_id = cm.class_id
-             WHERE cm.user_id = ? AND cm.role = 'student' AND cc.course_id = ?`,
+             WHERE cm.user_id = ? AND cc.course_id = ?`,
             [user.id, courseId]
         );
         if (!enrolled) return res.status(403).json({ error: 'Student is not enrolled in this course' });
@@ -894,20 +894,20 @@ router.delete('/courses/:id', requireCourseOwner, async (req, res) => {
         if (classRows && classRows.length) {
             const classIds = classRows.map(r => r.class_id);
             const placeholders = classIds.map(() => '?').join(',');
-            const studentRows = await all(
+            const memberRows = await all(
                 `SELECT DISTINCT user_id
                  FROM class_members
-                 WHERE class_id IN (${placeholders}) AND role = 'student'`,
+                 WHERE class_id IN (${placeholders})`,
                 classIds
             );
-            const studentIds = (studentRows || []).map(r => r.user_id);
-            if (studentIds.length) {
-                const studentPlaceholders = studentIds.map(() => '?').join(',');
+            const memberIds = (memberRows || []).map(r => r.user_id);
+            if (memberIds.length) {
+                const memberPlaceholders = memberIds.map(() => '?').join(',');
                 await run(
                     `DELETE FROM task_mastery
                      WHERE course_id = ?
-                       AND user_id IN (${studentPlaceholders})`,
-                    [courseId, ...studentIds]
+                       AND user_id IN (${memberPlaceholders})`,
+                    [courseId, ...memberIds]
                 );
             }
         }

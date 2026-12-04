@@ -1297,20 +1297,20 @@ router.post('/courses/:id/delete', requireCourseOwner, async (req, res) => {
         if (classRows && classRows.length) {
             const classIds = classRows.map(r => r.class_id);
             const placeholders = classIds.map(() => '?').join(',');
-            const studentRows = await all(
+            const memberRows = await all(
                 `SELECT DISTINCT user_id
                  FROM class_members
-                 WHERE class_id IN (${placeholders}) AND role = 'student'`,
+                 WHERE class_id IN (${placeholders})`,
                 classIds
             );
-            const studentIds = (studentRows || []).map(r => r.user_id);
-            if (studentIds.length) {
-                const studentPlaceholders = studentIds.map(() => '?').join(',');
+            const memberIds = (memberRows || []).map(r => r.user_id);
+            if (memberIds.length) {
+                const memberPlaceholders = memberIds.map(() => '?').join(',');
                 await run(
                     `DELETE FROM task_mastery
                      WHERE course_id = ?
-                       AND user_id IN (${studentPlaceholders})`,
-                    [courseId, ...studentIds]
+                       AND user_id IN (${memberPlaceholders})`,
+                    [courseId, ...memberIds]
                 );
             }
         }
@@ -1712,7 +1712,6 @@ router.get('/courses/:courseId/mastery', requireLogin, async (req, res) => {
 
     const viewingAnotherStudent = Number(targetUser.id) !== Number(requesterId);
     if (viewingAnotherStudent && !isTeacher(req)) return res.redirect('/classes');
-    if (!viewingAnotherStudent && isTeacher(req)) return res.redirect('/classes');
 
     const course = await get('SELECT id, name FROM courses WHERE id = ?', [courseId]);
     if (!course) return res.redirect('/classes');
@@ -1721,7 +1720,7 @@ router.get('/courses/:courseId/mastery', requireLogin, async (req, res) => {
         `SELECT cm.user_id
          FROM class_members cm
          JOIN class_courses cc ON cc.class_id = cm.class_id
-         WHERE cm.user_id = ? AND cm.role = 'student' AND cc.course_id = ?`,
+         WHERE cm.user_id = ? AND cc.course_id = ?`,
         [targetUser.id, courseId]
     );
     if (!enrolled) return res.redirect('/classes');
@@ -1776,11 +1775,6 @@ router.get('/courses/:courseId/mastery/coach', requireLogin, async (req, res) =>
     const courseId = parseInt(req.params.courseId);
     const userId = req.session.userId;
     if (!userId || !courseId) return res.redirect('/classes');
-
-    // Teachers do not have personal mastery; redirect them to classes.
-    if (isTeacher(req)) {
-        return res.redirect('/classes');
-    }
 
     const course = await get('SELECT id, name FROM courses WHERE id = ?', [courseId]);
     if (!course) return res.redirect('/classes');
@@ -2949,20 +2943,20 @@ router.post('/classes/:classId/courses', requireLogin, requireClassTeacher, asyn
         );
     } else if (action === 'unassign') {
         // When a course is removed from a class, clear any mastery
-        // for students in that class for that course.
+        // for members in that class for that course.
         try {
-            const studentRows = await all(
-                'SELECT user_id FROM class_members WHERE class_id = ? AND role = ?',
-                [classId, 'student']
+            const memberRows = await all(
+                'SELECT user_id FROM class_members WHERE class_id = ?',
+                [classId]
             );
-            const studentIds = (studentRows || []).map(r => r.user_id);
-            if (studentIds.length) {
-                const placeholders = studentIds.map(() => '?').join(',');
+            const memberIds = (memberRows || []).map(r => r.user_id);
+            if (memberIds.length) {
+                const placeholders = memberIds.map(() => '?').join(',');
                 await run(
                     `DELETE FROM task_mastery
                      WHERE course_id = ?
                        AND user_id IN (${placeholders})`,
-                    [courseId, ...studentIds]
+                    [courseId, ...memberIds]
                 );
             }
         } catch (err) {

@@ -55,6 +55,13 @@
                                 <% if (c.focusedCourse && Number(c.focusedCourse.id) === Number(course.id)) { %>
                                     <span class="text-muted">(Focused)</span>
                                 <% } %>
+                                <% if (c.role === 'teacher') { %>
+                                    &nbsp;<a
+                                        href="/courses/<%= course.id %>/mastery"
+                                        class="btn btn-small btn-secondary"
+                                        onclick="event.stopPropagation()"
+                                    >My mastery</a>
+                                <% } %>
                             </li>
                         <% }); %>
                     </ul>

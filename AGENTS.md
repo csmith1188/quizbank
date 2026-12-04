@@ -115,7 +115,7 @@ README.md                 # Brief user, API, and setup guide
   - `GET /api/mastery/question` — read-only mastery-targeted question pick (`student`, `class`, `course`, `unit`, `pick`, `hideAnswers`).
   - `POST /api/mastery/question` — creates a one-time external attempt (`quiz_id = 0`, `metadata.type = 'external'`) and returns `attemptId`, resolved `scope`, and questions without answers.
   - `POST /api/mastery/answer` (alias `POST /api/mastery/attempts/:attemptId/submit`) — grades the attempt once (`409` if already graded), updates `task_mastery` using the class's `mastery_intensity` window, and returns before/after mastery.
-  - Scope resolution (restricted to `role = 'student'` enrollments, auto-syncing from Formbar when needed): `unit` -> `course` -> `class` (lowest-mastery assigned course) -> all classes (active Formbar class via `GET /api/user/{id}/class` first, else lowest-mastery course across enrolled classes).
+  - Scope resolution (allows any `class_members` role — both `student` and `teacher` — auto-syncing from Formbar when needed; class-wide student mastery aggregations still filter strictly to `role = 'student'`): `unit` -> `course` -> `class` (focused course if set, else lowest-mastery assigned course) -> all classes (active Formbar class via `GET /api/user/{id}/class` first, else lowest-mastery course across enrolled classes).
 - Combined `+` IDs (e.g. `/api/unit/1+3?pick=5`, `/api/task/117+118/questions`) are supported on unit and task endpoints, not on course endpoints.
 
 ## 5. Routines After Each Change

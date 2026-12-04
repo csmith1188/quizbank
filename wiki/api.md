@@ -953,7 +953,7 @@ External backend applications can fetch mastery-targeted questions for an enroll
 
 - Authenticate with a logged-in QuizBank session or a Formbar API key (`API: YOUR_KEY`, `X-API-Key: YOUR_KEY`, or `Authorization: Bearer YOUR_KEY`).
 - When requesting or grading on behalf of another student (`student=FORMBAR_ID`), the authenticated key must belong to a **Teacher (4)** or **Manager (5)** account in Formbar (for example, the app owner's API key).
-- Only classes and courses where the target user is enrolled as a `student` are eligible.
+- Only classes and courses where the target user is a member (`student` or `teacher`) are eligible. Teachers have personal mastery tracked just like students (so they can test mastery features), while class-wide student mastery summaries exclude teachers.
 
 ### Scope resolution
 

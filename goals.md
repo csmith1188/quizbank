@@ -1,3 +1,6 @@
+- Remove/Archive stale/old/not in class students
+
+
 - New manual unit/task should have number
 - show task id in dropdowns
 
