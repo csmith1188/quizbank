@@ -1,6 +1,9 @@
 <%- include('../partials/teacher-header', { title: 'Manage Class - ' + classItem.name, user, course: null, breadcrumb: '<a href=\"/classes\">Classes</a> &rarr; ' + classItem.name }) %>
 <h1>
-    Manage Class: <%= classItem.name %>
+    Manage Class: <span class="<%= (typeof isArchivedClass !== 'undefined' && isArchivedClass) ? 'is-archived-title' : '' %>"><%= classItem.name %></span>
+    <% if (typeof isArchivedClass !== 'undefined' && isArchivedClass) { %>
+        <span class="archived-badge">(Archived)</span>
+    <% } %>
     <button
         type="button"
         class="btn btn-small copy-id-btn"
@@ -115,7 +118,7 @@
 <% } else { %>
 <div class="quiz-list-accordion">
     <% studentMastery.forEach(function(s) { %>
-        <details class="quiz-list-details">
+        <details class="quiz-list-details<%= s.isActive === false ? ' is-archived' : '' %>">
             <summary class="quiz-list-summary">
                 <button
                     type="button"
@@ -129,6 +132,9 @@
                 </button>
                 <span class="quiz-list-name"><%= s.name %></span>
                 <span class="quiz-list-meta">
+                    <% if (s.isActive === false) { %>
+                        No longer in class &middot;
+                    <% } %>
                     Overall mastery:
                     <strong><%= Math.round((s.overallMastery || 0) * 100) %>%</strong>
                 </span>

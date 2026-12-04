@@ -437,3 +437,22 @@ ul.links a:hover { text-decoration: underline; }
 .quiz-list-content .quiz-list-actions { margin: 0; }
 .quiz-list-content .quiz-list-actions .btn { margin-right: 0.5rem; }
 .quiz-list-content .quiz-list-actions form { display: inline; }
+
+/* Archived / former class & student rows */
+.quiz-list-details.is-archived {
+    opacity: 0.72;
+}
+.quiz-list-details.is-archived .quiz-list-name {
+    text-decoration: line-through;
+    color: var(--color-text-muted);
+}
+.is-archived-title {
+    text-decoration: line-through;
+    color: var(--color-text-muted);
+}
+.archived-badge {
+    font-size: 0.85rem;
+    font-family: Arial, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    font-weight: 400;
+    color: var(--color-text-muted);
+}

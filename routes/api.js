@@ -229,7 +229,7 @@ router.get('/course/:courseId/mastery', async (req, res) => {
             `SELECT cm.user_id
              FROM class_members cm
              JOIN class_courses cc ON cc.class_id = cm.class_id
-             WHERE cm.user_id = ? AND cc.course_id = ?`,
+             WHERE cm.user_id = ? AND cc.course_id = ? AND (cm.is_active = 1 OR cm.role = 'teacher')`,
             [user.id, courseId]
         );
         if (!enrolled) return res.status(403).json({ error: 'Student is not enrolled in this course' });
@@ -1131,7 +1131,10 @@ router.put('/classes/reorder', async (req, res) => {
     const classIds = ids.map(id => parseInt(id)).filter(Boolean);
     // Only allow reordering classes the user is a member of
     for (let i = 0; i < classIds.length; i++) {
-        const row = await get('SELECT class_id FROM class_members WHERE class_id = ? AND user_id = ?', [classIds[i], userId]);
+        const row = await get(
+            "SELECT class_id FROM class_members WHERE class_id = ? AND user_id = ? AND (is_active = 1 OR role = 'teacher')",
+            [classIds[i], userId]
+        );
         if (!row) return res.status(403).json({ error: 'Not allowed to reorder one or more classes' });
         await run('UPDATE classes SET sort_order = ? WHERE id = ?', [i, classIds[i]]);
     }

@@ -7,7 +7,7 @@
 <% } else { %>
 <div class="quiz-list-accordion reorderable-list" data-reorder-url="/api/classes/reorder">
     <% allClasses.forEach(function(c, idx) { %>
-        <details class="quiz-list-details" id="class-<%= c.id %>" data-id="<%= c.id %>">
+        <details class="quiz-list-details<%= c.isActive === false ? ' is-archived' : '' %>" id="class-<%= c.id %>" data-id="<%= c.id %>">
             <summary class="quiz-list-summary">
                 <span class="reorderable-handle" title="Drag to reorder" aria-label="Drag to reorder">⋮⋮</span>
                 <span class="unit-order" data-prefix=""><%= idx + 1 %></span>
@@ -24,6 +24,9 @@
                 <span class="quiz-list-name"><%= c.name %></span>
                 <span class="quiz-list-meta">
                     <%= c.role === 'teacher' ? 'Teacher' : 'Student' %>
+                    <% if (c.isActive === false) { %>
+                        &middot; Archived
+                    <% } %>
                     &middot;
                     <%= c.studentCount %> student<%= c.studentCount === 1 ? '' : 's' %>
                     <% if ((c.courses || []).length) { %>

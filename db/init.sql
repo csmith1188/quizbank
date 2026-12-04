@@ -107,6 +107,7 @@ CREATE TABLE IF NOT EXISTS class_members (
     class_id INTEGER NOT NULL,
     user_id INTEGER NOT NULL,
     role VARCHAR(20) NOT NULL,
+    is_active INTEGER NOT NULL DEFAULT 1,
     PRIMARY KEY (class_id, user_id),
     FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE

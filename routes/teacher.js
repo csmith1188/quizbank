@@ -3,7 +3,7 @@ const { get, all, run } = require('../lib/db');
 const ExcelJS = require('exceljs');
 const fs = require('fs');
 const path = require('path');
-const { syncClassesForUser } = require('../lib/formbar-classes');
+const { syncClassesForUser, syncClassStudents } = require('../lib/formbar-classes');
 const { createPollFromQuestionForUser } = require('../lib/formbar-polls');
 const {
     getOrCreateActiveAttempt,
@@ -1868,8 +1868,8 @@ router.post('/courses/:courseId/progress-test', requireLogin, async (req, res) =
          FROM classes c
          JOIN class_members cm ON cm.class_id = c.id
          JOIN class_courses cc ON cc.class_id = c.id
-         WHERE cm.user_id = ? AND cc.course_id = ?
-         ORDER BY c.sort_order, c.id
+         WHERE cm.user_id = ? AND cc.course_id = ? AND (cm.is_active = 1 OR cm.role = 'teacher')
+         ORDER BY cm.is_active DESC, c.sort_order, c.id
          LIMIT 1`,
         [userId, courseId]
     );
@@ -1898,8 +1898,8 @@ router.post('/courses/:courseId/overall-test', requireLogin, async (req, res) =>
          FROM classes c
          JOIN class_members cm ON cm.class_id = c.id
          JOIN class_courses cc ON cc.class_id = c.id
-         WHERE cm.user_id = ? AND cc.course_id = ?
-         ORDER BY c.sort_order, c.id
+         WHERE cm.user_id = ? AND cc.course_id = ? AND (cm.is_active = 1 OR cm.role = 'teacher')
+         ORDER BY cm.is_active DESC, c.sort_order, c.id
          LIMIT 1`,
         [userId, courseId]
     );
@@ -2591,10 +2591,11 @@ router.get('/classes', requireLogin, async (req, res) => {
     try {
         await syncClassesForUser(userId, formbarId);
         const rows = await all(
-            `SELECT c.id, c.name, c.sort_order, c.formbar_class_id, c.focused_course_id, cm.role
+            `SELECT c.id, c.name, c.sort_order, c.formbar_class_id, c.focused_course_id, cm.role, cm.is_active
              FROM classes c
              JOIN class_members cm ON cm.class_id = c.id
              WHERE cm.user_id = ?
+               AND (cm.is_active = 1 OR cm.role = 'teacher')
              ORDER BY c.sort_order, c.name`,
             [userId]
         );
@@ -2636,7 +2637,7 @@ router.get('/classes', requireLogin, async (req, res) => {
             const memberRows = await all(
                 `SELECT class_id, COUNT(*) as studentCount
                  FROM class_members
-                 WHERE class_id IN (${placeholders}) AND role = 'student'
+                 WHERE class_id IN (${placeholders}) AND role = 'student' AND is_active = 1
                  GROUP BY class_id`,
                 classIds
             );
@@ -2685,6 +2686,7 @@ router.get('/classes', requireLogin, async (req, res) => {
                 : null;
             return {
                 ...r,
+                isActive: r.is_active !== 0,
                 courses: classCourses,
                 focusedCourse,
                 focused_course_id: focusedCourse ? focusedCourse.id : null,
@@ -2722,7 +2724,7 @@ async function requireClassMember(req, res, next) {
     const classId = parseInt(req.params.classId);
     const userId = req.session.userId;
     const row = await get(
-        'SELECT class_id FROM class_members WHERE class_id = ? AND user_id = ?',
+        "SELECT class_id FROM class_members WHERE class_id = ? AND user_id = ? AND (is_active = 1 OR role = 'teacher')",
         [classId, userId]
     );
     if (!row) return res.redirect('/classes');
@@ -2734,6 +2736,16 @@ router.get('/classes/:classId', requireLogin, requireClassTeacher, async (req, r
     const userId = req.session.userId;
     const classItem = await get('SELECT id, name, formbar_class_id FROM classes WHERE id = ?', [classId]);
     if (!classItem) return res.redirect('/classes');
+
+    const teacherMembership = await get(
+        "SELECT is_active FROM class_members WHERE class_id = ? AND user_id = ? AND role = 'teacher'",
+        [classId, userId]
+    );
+    const isArchivedClass = teacherMembership ? teacherMembership.is_active === 0 : false;
+
+    if (classItem.formbar_class_id) {
+        await syncClassStudents(classId, classItem.formbar_class_id);
+    }
 
     const courses = await all(
         'SELECT id, name FROM courses WHERE owner_id = ? ORDER BY sort_order, id',
@@ -2765,11 +2777,11 @@ router.get('/classes/:classId', requireLogin, requireClassTeacher, async (req, r
 
     // Build per-student mastery overview for this class across all assigned courses
     const students = await all(
-        `SELECT u.id, u.username, u.formbar_id
+        `SELECT u.id, u.username, u.formbar_id, cm.is_active
          FROM class_members cm
          JOIN users u ON u.id = cm.user_id
          WHERE cm.class_id = ? AND cm.role = 'student'
-         ORDER BY u.username COLLATE NOCASE`,
+         ORDER BY cm.is_active DESC, u.username COLLATE NOCASE`,
         [classId]
     );
 
@@ -2892,7 +2904,8 @@ router.get('/classes/:classId', requireLogin, requireClassTeacher, async (req, r
                 name: st.username,
                 overallMastery: overall,
                 courses: coursesForStudent,
-                formbarId: st.formbar_id
+                formbarId: st.formbar_id,
+                isActive: st.is_active !== 0
             };
         });
     } else {
@@ -2901,13 +2914,15 @@ router.get('/classes/:classId', requireLogin, requireClassTeacher, async (req, r
             name: st.username,
             overallMastery: 0,
             courses: [],
-            formbarId: st.formbar_id
+            formbarId: st.formbar_id,
+            isActive: st.is_active !== 0
         }));
     }
 
     res.render('classes/manage', {
         user: req.session.user,
         classItem,
+        isArchivedClass,
         courses,
         assignedCourseIds,
         masteryIntensityByCourse,

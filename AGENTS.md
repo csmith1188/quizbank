@@ -31,7 +31,7 @@ lib/
   config.js               # Centralized env-backed configuration (rate limits, mastery windows, test counts, AI models, upload limits)
   db.js                   # SQLite connection (db/database.db) + Promise helpers: run, get, all
   formbar-auth.js         # Formbar API key verification (/api/me with /user/me fallback), findOrCreateLocalUser, apiAuthentication, getAuthenticatedUserId
-  formbar-classes.js      # Fetch/sync Formbar classes, rosters, users (fetchFormbarUser), and active class (fetchActiveClassForUser)
+  formbar-classes.js      # Fetch/sync Formbar classes (updating names & soft-archiving via class_members.is_active), class rosters (syncClassStudents), users (fetchFormbarUser), and active class (fetchActiveClassForUser)
   formbar-polls.js        # Push random/selected questions as live Formbar polls
   mastery-service.js      # Third-party mastery scope resolution, external attempt creation, and one-time grading with task_mastery updates
   question-generator.js   # OpenAI question generation using task target/description, good/bad examples, additional context
