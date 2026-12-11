@@ -113,6 +113,9 @@
 <p><a href="/classes" class="btn btn-secondary">Back to classes</a></p>
 
 <h2>Students</h2>
+<% if (typeof rosterSyncError === 'string' && rosterSyncError) { %>
+<div class="alert alert-error" role="alert"><%= rosterSyncError %></div>
+<% } %>
 <% if (!studentMastery || studentMastery.length === 0) { %>
 <p>No students are enrolled in this class yet.</p>
 <% } else { %>

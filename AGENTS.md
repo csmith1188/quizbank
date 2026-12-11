@@ -32,7 +32,7 @@ lib/
   db.js                   # SQLite connection (db/database.db) + Promise helpers: run, get, all
   formbar-http.js         # Formbar RC client/API URLs, X-Anonymous-Client-Id + 428 retry, formbarFetch/formbarAxios
   formbar-auth.js         # Formbar API key + OAuth token verification (/api/v1/user/me), findOrCreateLocalUser, apiAuthentication, getAuthenticatedUserId
-  formbar-classes.js      # Fetch/sync Formbar classes (updating names & soft-archiving via class_members.is_active), class rosters (syncClassStudents), users (fetchFormbarUser), and active class (fetchActiveClassForUser)
+  formbar-classes.js      # Fetch/sync Formbar classes (updating names & soft-archiving via class_members.is_active), class rosters (syncClassStudents via teacher Bearer then API_KEY, paginated /class/:id/students), users (fetchFormbarUser), and active class (fetchActiveClassForUser)
   formbar-polls.js        # Push random/selected questions as live Formbar polls
   mastery-service.js      # Third-party mastery scope resolution, external attempt creation, and one-time grading with task_mastery updates
   question-generator.js   # OpenAI question generation using task target/description, good/bad examples, additional context

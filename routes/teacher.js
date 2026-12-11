@@ -2743,8 +2743,16 @@ router.get('/classes/:classId', requireLogin, requireClassTeacher, async (req, r
     );
     const isArchivedClass = teacherMembership ? teacherMembership.is_active === 0 : false;
 
+    let rosterSyncError = null;
     if (classItem.formbar_class_id) {
-        await syncClassStudents(classId, classItem.formbar_class_id);
+        const syncResult = await syncClassStudents(classId, classItem.formbar_class_id, {
+            // Teacher Bearer has class manage rights; server API_KEY often does not.
+            bearerToken: req.session.formbarToken
+        });
+        if (!syncResult.synced) {
+            rosterSyncError = syncResult.error || 'Could not sync class roster from Formbar.';
+            console.warn('[Classes] Roster sync failed for class', classId, rosterSyncError);
+        }
     }
 
     const courses = await all(
@@ -2928,6 +2936,7 @@ router.get('/classes/:classId', requireLogin, requireClassTeacher, async (req, r
         masteryIntensityByCourse,
         quizzes,
         assignedQuizIds,
+        rosterSyncError,
         studentMastery
     });
 });

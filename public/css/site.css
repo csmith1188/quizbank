@@ -288,6 +288,8 @@ ul.links a:hover { text-decoration: underline; }
 
 /* Utilities */
 .text-muted { color: var(--color-text-muted); }
+.alert { margin: 0.75rem 0; padding: 0.65rem 0.85rem; border-radius: var(--radius); }
+.alert-error { background: #fef2f2; color: var(--color-danger); border: 1px solid #fecaca; }
 
 /* Accordions: shared base */
 .unit-accordion { margin-top: 1rem; }

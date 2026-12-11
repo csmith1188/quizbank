@@ -144,7 +144,7 @@ Classes come from Formbar. You do not create them inside QuizBank.
 On the class page you can also open each student and check their mastery by course.
 
 - Opening **Classes** syncs class names from Formbar. Any class you no longer teach or that no longer exists in Formbar is shown with a strikethrough (`Archived`) so you can still open and review it for archive purposes.
-- Opening **Manage** on a class syncs the roster from Formbar. New Formbar students are added to QuizBank; students who are no longer in the class are shown with a strikethrough (`No longer in class`) and moved to the bottom of the student list so their past mastery data remains accessible.
+- Opening **Manage** on a class syncs the roster from Formbar using your Formbar login (and falls back to the server API key). New Formbar students are added to QuizBank; students who are no longer in the class are shown with a strikethrough (`No longer in class`) and moved to the bottom of the student list so their past mastery data remains accessible. If sync fails, Manage shows an error — try logging out and back in.
 
 ### 8. Send a Formbar poll
 
